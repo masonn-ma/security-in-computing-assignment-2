@@ -1,0 +1,5 @@
+.git
+.taste-skill
+**/__pycache__
+**/*.py[cod]
+**/database/*.db

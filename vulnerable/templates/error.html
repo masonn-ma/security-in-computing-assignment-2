@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Something went wrong | EduTrack</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="error-page">
+    <main class="error-card">
+        <span class="brand-mark">E</span>
+        <h1>We hit a snag.</h1>
+        <p class="muted">{{ error_message }}</p>
+        <a class="button button-primary" href="{{ url_for('login') }}">Return to sign in</a>
+    </main>
+</body>
+</html>

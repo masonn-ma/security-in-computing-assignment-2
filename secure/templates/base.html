@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ page_title }} | EduTrack</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar" id="sidebar">
+            <a class="brand" href="{{ url_for('dashboard') }}">
+                <span class="brand-mark">E</span>
+                <span>EduTrack<span class="brand-period">.</span></span>
+            </a>
+            <div class="sidebar-label">Learning space</div>
+            <nav class="side-nav" aria-label="Main navigation">
+                <a class="nav-link {% if active_page == 'dashboard' %}active{% endif %}"
+                   href="{{ url_for('dashboard') }}"><span class="nav-icon">⌂</span>Dashboard</a>
+                <a class="nav-link {% if active_page == 'courses' %}active{% endif %}"
+                   href="{{ url_for('courses') }}"><span class="nav-icon">▤</span>My Courses</a>
+                <a class="nav-link {% if active_page == 'announcements' %}active{% endif %}"
+                   href="{{ url_for('announcements') }}"><span class="nav-icon">◷</span>Announcements</a>
+            </nav>
+            <div class="sidebar-label sidebar-label-spaced">Account</div>
+            <nav class="side-nav" aria-label="Account navigation">
+                <a class="nav-link {% if active_page == 'profile' %}active{% endif %}"
+                   href="{{ url_for('profile', student_id=student['student_id']) }}">
+                    <span class="nav-icon">◎</span>My Profile
+                </a>
+                <a class="nav-link {% if active_page == 'settings' %}active{% endif %}"
+                   href="{{ url_for('settings') }}">Settings</a>
+            </nav>
+            <div class="sidebar-bottom">
+                <div class="campus-card">
+                    <span class="campus-indicator"></span>
+                    <div><strong>Campus portal</strong><small>All systems ready</small></div>
+                </div>
+                <a class="nav-link logout-link" href="{{ url_for('logout') }}">
+                    <span class="nav-icon">↪</span>Sign out
+                </a>
+                <div class="sidebar-version">EduTrack · Student portal</div>
+            </div>
+        </aside>
+
+        <main class="main-area">
+            <header class="topbar">
+                <button class="menu-toggle" type="button" aria-label="Toggle navigation"
+                        aria-controls="sidebar" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+                        <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor"
+                              stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                </button>
+                <div class="breadcrumb"><span>Learning space</span><span class="crumb-divider">/</span>
+                    <strong>{{ page_title }}</strong></div>
+                <div class="topbar-actions">
+                    <label class="search-box">
+                        <span aria-hidden="true">⌕</span>
+                        <input type="search" placeholder="Search your space" aria-label="Search">
+                        <kbd>⌘ K</kbd>
+                    </label>
+                    <button class="icon-button notification-button" type="button"
+                            aria-label="Notifications">
+                        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                            <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"
+                                  fill="none" stroke="currentColor" stroke-width="1.6"
+                                  stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </button>
+                    <a class="user-chip" href="{{ url_for('profile', student_id=student['student_id']) }}">
+                        <span class="avatar">{{ student['full_name'][:1] }}</span>
+                        <span class="user-chip-copy"><strong>{{ student['full_name'] }}</strong>
+                            <small>Student</small></span>
+                        <span class="user-chevron">⌄</span>
+                    </a>
+                </div>
+            </header>
+
+            <div class="content-wrap">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="flash-list page-flashes">
+                            {% for category, message in messages %}
+                                <div class="flash flash-{{ category }}" role="status">{{ message }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+                {% block content %}{% endblock %}
+            </div>
+            <footer class="page-footer"><span>© 2026 EduTrack University</span>
+                <span>Learning made clearer.</span></footer>
+        </main>
+    </div>
+    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>

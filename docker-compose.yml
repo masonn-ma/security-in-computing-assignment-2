@@ -1,0 +1,70 @@
+services:
+  edutrack-vulnerable:
+    build:
+      context: .
+      dockerfile: vulnerable/Dockerfile
+    ports:
+      - "127.0.0.1:3456:5000"
+    volumes:
+      - ./vulnerable/database:/app/vulnerable/database
+    cpus: ${APP_CPU_LIMIT:-0.50}
+    mem_limit: ${APP_MEMORY_LIMIT:-256m}
+    networks:
+      - edutrack-host
+      - edutrack-private
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/login', timeout=2).close()"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  edutrack-secure:
+    build:
+      context: .
+      dockerfile: secure/Dockerfile
+    ports:
+      - "127.0.0.1:3457:5000"
+    volumes:
+      - ./secure/database:/app/secure/database
+    cpus: ${APP_CPU_LIMIT:-0.50}
+    mem_limit: ${APP_MEMORY_LIMIT:-256m}
+    networks:
+      - edutrack-host
+      - edutrack-private
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/login', timeout=2).close()"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  edutrack-load-tester:
+    profiles:
+      - testing
+    build:
+      context: .
+      dockerfile: load_tester/Dockerfile
+    cpus: ${LOAD_TESTER_CPU_LIMIT:-0.25}
+    mem_limit: ${LOAD_TESTER_MEMORY_LIMIT:-128m}
+    networks:
+      - edutrack-private
+    depends_on:
+      edutrack-vulnerable:
+        condition: service_healthy
+      edutrack-secure:
+        condition: service_healthy
+
+networks:
+  edutrack-host:
+    driver: bridge
+  edutrack-private:
+    internal: true

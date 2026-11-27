@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page-intro">
+    <h1>Settings</h1>
+    <p class="muted">This demonstration keeps account preferences simple.</p>
+</section>
+<section class="panel settings-placeholder">
+    <h2>You're all set, {{ student['full_name'].split(' ')[0] }}.</h2>
+    <p class="muted">No additional account preferences are configured in this learning portal.</p>
+</section>
+{% endblock %}

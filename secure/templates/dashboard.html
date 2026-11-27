@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="welcome-row">
+    <div>
+        <h1>Welcome back, {{ student['full_name'].split(' ')[0] }}</h1>
+        <p class="muted">Your courses and the latest updates from your learning space · {{ today }}</p>
+    </div>
+    <a class="button button-secondary" href="{{ url_for('courses') }}">View my courses <span>→</span></a>
+</section>
+
+<section class="summary-strip" aria-label="Semester summary">
+    <div><span>Enrolled courses</span><strong>{{ courses|length }}</strong></div>
+    <div><span>Recent course updates</span><strong>{{ announcements|length }}</strong></div>
+    <div><span>Next study activity</span><strong>In {{ days_until_activity }} days</strong></div>
+</section>
+
+<section class="section-heading">
+    <div><h2>My courses</h2></div>
+    <a class="text-link" href="{{ url_for('courses') }}">All courses <span>→</span></a>
+</section>
+<section class="course-grid dashboard-course-grid">
+    {% for course in courses[:3] %}
+        <a class="course-card" href="{{ url_for('courses') }}">
+            <div class="course-card-top"><span class="course-symbol">{{ course['course_code'][:1] }}</span>
+                <span class="course-arrow">↗</span></div>
+            <span class="course-code">{{ course['course_code'] }}</span>
+            <h3>{{ course['course_name'] }}</h3>
+            <p>{{ course['description'] }}</p>
+            <div class="course-card-bottom"><span>{{ course['semester'] }}</span><span class="course-open">Open course →</span></div>
+        </a>
+    {% else %}
+        <div class="empty-state">No courses are linked to this account yet.</div>
+    {% endfor %}
+</section>
+
+<section class="lower-grid">
+    <div class="panel announcements-panel">
+        <div class="panel-heading"><div><h2>Recent announcements</h2></div>
+            <a class="text-link" href="{{ url_for('announcements') }}">View all <span>→</span></a></div>
+        {% for post in announcements %}
+            <article class="announcement-row">
+                <span class="announcement-marker"></span>
+                <div class="announcement-copy"><div class="announcement-meta">{{ post['course_code'] }} <span>·</span> {{ post['display_date'] }}</div>
+                    <h3>{{ post['title'] }}</h3><p>{{ post['content'] }}</p>
+                </div>
+            </article>
+        {% else %}
+            <p class="muted">No recent announcements for your courses.</p>
+        {% endfor %}
+    </div>
+    <aside class="panel activity-panel">
+        <div class="panel-heading"><div><h2>Your week</h2></div>
+            <span class="calendar-icon">▦</span></div>
+        {% for activity in activities %}
+            <div class="activity-item"><span class="activity-date"><strong>{{ activity['day'] }}</strong><small>{{ activity['month'] }}</small></span>
+                <div><h3>{{ activity['title'] }}</h3><p>{{ activity['course_code'] }} <span>·</span> {{ activity['time'] }}</p></div></div>
+        {% endfor %}
+        <div class="activity-note">Fictional study activities for this demonstration.</div>
+    </aside>
+</section>
+{% endblock %}

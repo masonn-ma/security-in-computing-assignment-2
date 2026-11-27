@@ -1,1 +1,217 @@
-# security-in-computing-assignment-2
+# EduTrack — University LMS Security Demonstration
+
+EduTrack is a local teaching project with two separate Flask applications that
+share the same fictional LMS features and sample data:
+
+- **Vulnerable EduTrack** demonstrates four common web-application weaknesses.
+- **Secure EduTrack** shows corresponding server-side protections.
+
+The applications have separate source trees, dependencies, SQLite databases, and
+Docker containers. This project is for isolated, local learning only. Do not
+deploy either application to a public or university network.
+
+## Features
+
+Both apps provide student sign-in/out, a dashboard, course listings, student
+profiles, announcements, and fictional course activity. The intended security
+differences and local reproduction instructions are in
+[Attack demonstrations](./ai-docs/ATTACKS.md).
+
+| Demonstration | Vulnerable app | Secure app |
+| --- | --- | --- |
+| SQL injection in login | Username is inserted into a SQL statement | Parameterized SQL query |
+| IDOR / broken access control | Profile route does not check profile ownership | Server checks the signed-in student's ID |
+| Repeated login POSTs | No login rate limit | Five login POSTs per minute per client IP |
+| Stored XSS | Announcement content is explicitly marked safe for HTML | Jinja autoescaping and a Content Security Policy |
+
+Both versions still hash passwords using Werkzeug `pbkdf2:sha256` with 600,000
+iterations and a 16-character salt. SQL injection changes which account rows
+are selected, but the selected account's password hash must still verify.
+
+## Run with Docker Compose
+
+Requirements: Docker Desktop (or Docker Engine with Compose v2) using Linux
+containers. Run these commands from the repository root.
+
+```powershell
+docker compose --profile testing build
+docker compose up -d
+docker compose ps
+```
+
+Open the apps:
+
+- Vulnerable: <http://localhost:3456>
+- Secure: <http://localhost:3457>
+
+Both ports are published only on the host's loopback interface. The apps and
+tester share an internal Compose network; the apps also join a bridge network
+used for host-port publishing, while the tester is attached only to the
+internal network and has no external network route. Each app mounts a different
+local database directory. The containers use one Gunicorn worker each; this
+keeps the secure app's in-memory rate limit counter consistent for this
+demonstration.
+
+### Run the bounded POST tester
+
+The tester is an opt-in Compose service in the `testing` profile. It uses
+Compose service DNS names, not `localhost` (inside a container, localhost
+means that same container). For example:
+
+```powershell
+docker compose --profile testing run --rm edutrack-load-tester `
+  --url http://edutrack-vulnerable:5000/login `
+  --requests 12 --workers 2 --duration 10
+```
+
+Repeat with the secure target for a comparison:
+
+```powershell
+docker compose --profile testing run --rm edutrack-load-tester `
+  --url http://edutrack-secure:5000/login `
+  --requests 12 --workers 2 --duration 10
+```
+
+Each run reuses one fixed fictional username/password pair and does not attempt
+multiple passwords. The tester only accepts the local EduTrack hosts, HTTP
+`/login` paths, and approved ports. Its hard caps are 500 requests, 10
+concurrent workers, and a 120-second request-start window. Connect and response
+timeouts are also bounded (defaults: 2 and 5 seconds; maxima: 10 and 20
+seconds). A request already in progress when the duration window ends may
+finish within its configured timeout.
+
+The summary reports attempted requests, HTTP status groups (including 429),
+failures, and response-time statistics. For a fair comparison, run the same
+request count, worker count, duration, and fixed payload against both apps.
+The secure rate limit is per client IP and its in-memory counter resets when
+the app restarts; allow a minute between comparison runs if the earlier run
+used the limit.
+
+### Configure resource limits
+
+Both app containers default to 0.50 CPU and 256 MB memory. The tester defaults
+to 0.25 CPU and 128 MB memory. Override them in PowerShell before starting or
+recreating the services:
+
+```powershell
+$env:APP_CPU_LIMIT = "0.75"
+$env:APP_MEMORY_LIMIT = "384m"
+$env:LOAD_TESTER_CPU_LIMIT = "0.25"
+$env:LOAD_TESTER_MEMORY_LIMIT = "128m"
+docker compose up -d --force-recreate
+```
+
+Inspect the configured Docker limits with:
+
+```powershell
+docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' `
+  (docker compose ps -q edutrack-vulnerable)
+docker stats --no-stream
+```
+
+View logs or stop the environment:
+
+```powershell
+docker compose logs -f edutrack-vulnerable
+docker compose down
+```
+
+The SQLite files are bind-mounted at `vulnerable/database/edutrack.db` and
+`secure/database/edutrack.db`; they remain after `docker compose down`. The
+application initializes a missing database and sample data when it starts.
+To reset demo data, stop the apps and remove only the relevant database file:
+
+```powershell
+Remove-Item .\vulnerable\database\edutrack.db
+Remove-Item .\secure\database\edutrack.db
+docker compose up -d
+```
+
+Rebuild after source or dependency changes:
+
+```powershell
+docker compose --profile testing build --no-cache
+docker compose up -d --force-recreate
+```
+
+### Run without Docker
+
+Use separate Python environments if you want to keep each app's dependencies
+independent. From the repository root, install the app requirements in the
+environment for the app you intend to run:
+
+```powershell
+python -m pip install -r .\vulnerable\requirements.txt
+python .\vulnerable\app.py
+```
+
+The vulnerable app listens on `127.0.0.1:5000`. In a second environment or
+terminal, run the secure app:
+
+```powershell
+python -m pip install -r .\secure\requirements.txt
+python -m secure.app
+```
+
+The secure app listens on `127.0.0.1:5001`. Install
+`.\load_tester\requirements.txt` to run the bounded tester directly against
+either local port:
+
+```powershell
+python -m pip install -r .\load_tester\requirements.txt
+python .\load_tester\load_test.py `
+  --url http://127.0.0.1:5000/login `
+  --requests 12 --workers 2 --duration 10
+```
+
+Use port 5001 to target the secure app. The local tester accepts only loopback
+or EduTrack Compose targets.
+
+## Sample accounts
+
+| Username | Password | Student |
+| --- | --- | --- |
+| `maya.chen` | `CampusDemo!2026` | Maya Chen |
+| `jordan.lee` | `LearningLab!2026` | Jordan Lee |
+
+These are fictional, intentionally public demonstration credentials. Do not
+reuse them.
+
+## Tests
+
+From the repository root in PowerShell:
+
+```powershell
+$env:PYTHONPATH = "vulnerable;load_tester"
+python -m unittest discover -s tests -v
+```
+
+Tests cover both apps' login and LMS behavior, each security difference, parity
+of schema/seed records/password-hash settings, and the tester's target and
+workload limits. Docker configuration can be checked with:
+
+```powershell
+docker compose config --quiet
+```
+
+## Project layout
+
+```text
+vulnerable/         Independent intentionally vulnerable Flask app and SQLite setup
+secure/             Independent secured Flask app and SQLite setup
+load_tester/        Bounded local-only login POST tester and separate image
+tests/              Focused app and tester tests
+ai-docs/BUILD.md    Original project specification
+ai-docs/ATTACKS.md  Local attack demonstrations and secure comparisons
+docker-compose.yml  Loopback ports, private network, persistent DB mounts, limits
+```
+
+## Scope and limitations
+
+This is a fictional learning environment, not a production LMS. Student/course
+records are sample data; the settings page is a placeholder, and search,
+notifications, and study activities are illustrative UI content. The secure
+app's in-memory rate limiter is intended to make a local comparison easy to
+inspect; it is not distributed protection or a complete defense against
+denial-of-service attacks. No load-testing command should target anything
+outside this local project.

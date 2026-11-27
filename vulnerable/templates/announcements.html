@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page-intro page-intro-row">
+    <div><h1>Announcements</h1>
+        <p class="muted">Course updates and discussion from your learning community.</p></div>
+    <a class="button button-primary" href="#new-post">Start a discussion <span>＋</span></a>
+</section>
+<section class="discussion-layout">
+    <div class="discussion-feed">
+        {% for post in posts %}
+            <article class="panel post-card">
+                <div class="post-header">
+                    <div class="post-avatar">{{ post['author_name'][:1] }}</div>
+                    <div class="post-author"><strong>{{ post['author_name'] }}</strong>
+                        <span>{{ post['course_code'] }} <span>·</span> {{ post['display_date'] }}</span></div>
+                    <button class="icon-button post-menu" type="button" aria-label="Post options">···</button>
+                </div>
+                <h2>{{ post['title'] }}</h2>
+                <!-- INTENTIONALLY VULNERABLE: rendering as safe lets stored HTML/JavaScript run. -->
+                <div class="post-content">{{ post['content']|safe }}</div>
+                <div class="post-actions"><span>◷ &nbsp;Course discussion</span><span>Visible to enrolled students</span></div>
+            </article>
+        {% else %}
+            <div class="empty-state">No announcements yet. Start a discussion with your course community.</div>
+        {% endfor %}
+    </div>
+    <aside class="panel post-form-panel" id="new-post">
+        <h2>Start a discussion</h2>
+        <p class="muted">Post a question or note for one of your enrolled courses.</p>
+        <form method="post" action="{{ url_for('announcements') }}" class="form-stack">
+            <label for="course_id">Course</label>
+            <select id="course_id" name="course_id" required>
+                {% for course in courses %}
+                    <option value="{{ course['course_id'] }}">{{ course['course_code'] }} — {{ course['course_name'] }}</option>
+                {% endfor %}
+            </select>
+            <label for="title">Post title</label>
+            <input id="title" name="title" maxlength="120" placeholder="What would you like to discuss?" required>
+            <label for="content">Message</label>
+            <textarea id="content" name="content" rows="6" maxlength="3000"
+                      placeholder="Share your thoughts with your classmates…" required></textarea>
+            <button class="button button-primary button-wide" type="submit">Publish post <span>→</span></button>
+        </form>
+        <div class="form-footnote">Posts are shared with students enrolled in the selected course.</div>
+    </aside>
+</section>
+{% endblock %}

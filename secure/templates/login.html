@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in | EduTrack</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="login-page">
+    <main class="login-layout">
+        <section class="login-brand-panel">
+            <a class="brand login-brand" href="{{ url_for('login') }}">
+                <span class="brand-mark">E</span>
+                <span>EduTrack<span class="brand-period">.</span></span>
+            </a>
+            <div class="login-message">
+                <h1>Make today<br>count.</h1>
+                <p>Open your courses, follow campus updates, and check upcoming study activities.</p>
+            </div>
+            <div class="login-campus-note">
+                <span class="status-dot"></span>
+                <span>Student portal · Semester 2, 2026</span>
+            </div>
+        </section>
+
+        <section class="login-form-panel">
+            <div class="login-card">
+                <h2>Sign in to continue</h2>
+                <p class="muted">Use your student account to access your learning space.</p>
+
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="flash-list">
+                            {% for category, message in messages %}
+                                <div class="flash flash-{{ category }}" role="status">{{ message }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+
+                <form method="post" action="{{ url_for('login') }}" class="form-stack">
+                    <label for="username">Username</label>
+                    <input id="username" name="username" autocomplete="username" required>
+
+                    <div class="label-row">
+                        <label for="password">Password</label>
+                    </div>
+                    <input id="password" name="password" type="password"
+                           autocomplete="current-password" required>
+
+                    <button class="button button-primary button-wide" type="submit">
+                        Sign in <span aria-hidden="true">→</span>
+                    </button>
+                </form>
+
+                <div class="login-help">
+                    <span class="help-icon" aria-hidden="true">i</span>
+                    <span>For this local demonstration, use one of the fictional student accounts.</span>
+                </div>
+                <p class="login-footer">EduTrack is a fictional university learning portal.</p>
+            </div>
+        </section>
+    </main>
+</body>
+</html>
