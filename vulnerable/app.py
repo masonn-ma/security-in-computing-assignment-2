@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from functools import wraps
+import time
 
 from flask import (
     Flask,
@@ -17,7 +18,6 @@ from flask import (
     session,
     url_for,
 )
-from werkzeug.security import check_password_hash
 
 from database import DEFAULT_DATABASE_PATH, connect_to_database, initialize_database
 
@@ -71,23 +71,28 @@ def create_app(database_path=None, secret_key=None):
         username = request.form.get("username", "")
         password = request.form.get("password", "")
 
-        # INTENTIONALLY VULNERABLE: username is inserted into SQL as code.
-        # A crafted username can change the WHERE clause and select other rows.
+        # DEMO ONLY: Simulate expensive authentication processing.
+        delay = float(os.environ.get("DEMO_LOGIN_DELAY_SECONDS", "0"))
+
+        if delay > 0:
+            time.sleep(min(delay, 3))
+
+        # INTENTIONALLY VULNERABLE:
+        # Both username and password are directly inserted into SQL.
         query = (
             "SELECT * FROM students "
-            f"WHERE username = '{username}'"
+            f"WHERE username = '{username}' "
+            f"AND password = '{password}'"
         )
-        with closing(connect_to_database(app.config["DATABASE_PATH"])) as connection:
-            matching_students = connection.execute(query).fetchall()
 
-        # Password hashes are still checked. SQL injection changes which account
-        # rows are considered; it does not remove the password verification step.
-        for student in matching_students:
-            if check_password_hash(student["password_hash"], password):
-                session.clear()
-                session["student_id"] = student["student_id"]
-                flash("Welcome back to EduTrack.", "success")
-                return redirect(url_for("dashboard"))
+        with closing(connect_to_database(app.config["DATABASE_PATH"])) as connection:
+            student = connection.execute(query).fetchone()
+
+        if student:
+            session.clear()
+            session["student_id"] = student["student_id"]
+            flash("Welcome back to EduTrack.", "success")
+            return redirect(url_for("dashboard"))
 
         flash("The username or password was not recognised.", "error")
         return redirect(url_for("login"))

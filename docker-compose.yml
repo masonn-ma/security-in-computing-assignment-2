@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: vulnerable/Dockerfile
+    environment:
+      DEMO_LOGIN_DELAY_SECONDS: "2"
     ports:
       - "127.0.0.1:3456:5000"
     volumes:

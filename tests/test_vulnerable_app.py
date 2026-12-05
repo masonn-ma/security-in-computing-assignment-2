@@ -48,29 +48,22 @@ class VulnerableEduTrackTests(unittest.TestCase):
         self.assertIn(b"was not recognised", response.data)
         self.assertEqual(self.client.get("/").status_code, 302)
 
-    def test_sql_injection_selects_account_candidates_but_still_checks_password(self):
-        injected_username = "' OR student_id = 1002 -- "
-        response = self.sign_in(injected_username, "LearningLab!2026")
+    def test_sql_injection_in_password_bypasses_authentication(self):
+        injected_password = "' OR '1'='1' -- "
+
+        response = self.sign_in("maya.chen", injected_password)
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Jordan Lee", response.data)
+        self.assertIn(b"Maya Chen", response.data)
+        self.assertEqual(self.client.get("/").status_code, 200)
 
-        fresh_client = self.app.test_client()
-        wrong_password = fresh_client.post(
-            "/login",
-            data={"username": injected_username, "password": "wrong-password"},
-            follow_redirects=True,
-        )
-        self.assertIn(b"was not recognised", wrong_password.data)
-        self.assertEqual(fresh_client.get("/").status_code, 302)
+        def test_profile_route_exposes_another_students_profile(self):
+            self.sign_in()
+            response = self.client.get("/profile/1002")
 
-    def test_profile_route_exposes_another_students_profile(self):
-        self.sign_in()
-        response = self.client.get("/profile/1002")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Jordan Lee", response.data)
-        self.assertIn(b"jordan.lee@example.edu", response.data)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b"Jordan Lee", response.data)
+            self.assertIn(b"jordan.lee@example.edu", response.data)
 
     def test_announcement_content_executes_when_another_student_reads_it(self):
         self.sign_in()
@@ -120,6 +113,14 @@ class VulnerableEduTrackTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"sign in", response.data.lower())
+        self.assertEqual(self.client.get("/").status_code, 302)
+
+    def test_username_sql_injection_does_not_bypass_password_check(self):
+        injected_username = "' OR student_id = 1002 -- "
+
+        response = self.sign_in(injected_username, "wrong-password")
+
+        self.assertIn(b"was not recognised", response.data)
         self.assertEqual(self.client.get("/").status_code, 302)
 
 

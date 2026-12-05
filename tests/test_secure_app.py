@@ -6,17 +6,11 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from werkzeug.security import check_password_hash
+
 from secure.app import create_app
-from secure.database import (
-    PASSWORD_HASH_METHOD as SECURE_PASSWORD_HASH_METHOD,
-    PASSWORD_SALT_LENGTH as SECURE_PASSWORD_SALT_LENGTH,
-    initialize_database,
-)
-from vulnerable.database import (
-    PASSWORD_HASH_METHOD as VULNERABLE_PASSWORD_HASH_METHOD,
-    PASSWORD_SALT_LENGTH as VULNERABLE_PASSWORD_SALT_LENGTH,
-    initialize_database as initialize_vulnerable_database,
-)
+from secure.database import initialize_database
+from vulnerable.database import initialize_database as initialize_vulnerable_database
 
 
 class SecureEduTrackTests(unittest.TestCase):
@@ -49,22 +43,32 @@ class SecureEduTrackTests(unittest.TestCase):
         self.assertEqual(courses_response.status_code, 200)
         self.assertIn(b"COSC2627", courses_response.data)
 
-    def test_seed_data_schema_and_password_hash_settings_match_vulnerable_app(self):
+    def test_secure_app_hashes_passwords_and_shares_lms_seed_data(self):
         vulnerable_database_path = (
             Path(self.temporary_directory.name) / "vulnerable-test.db"
         )
         initialize_vulnerable_database(vulnerable_database_path)
 
+        secure_schema = dict(self.read_table_schemas(self.database_path))
+        vulnerable_schema = dict(self.read_table_schemas(vulnerable_database_path))
+        self.assertIn("password_hash TEXT NOT NULL", secure_schema["students"])
+        self.assertIn("password TEXT NOT NULL", vulnerable_schema["students"])
         self.assertEqual(
-            SECURE_PASSWORD_HASH_METHOD, VULNERABLE_PASSWORD_HASH_METHOD
-        )
-        self.assertEqual(
-            SECURE_PASSWORD_SALT_LENGTH, VULNERABLE_PASSWORD_SALT_LENGTH
+            {name: sql for name, sql in secure_schema.items() if name != "students"},
+            {
+                name: sql
+                for name, sql in vulnerable_schema.items()
+                if name != "students"
+            },
         )
 
-        secure_schema = self.read_table_schemas(self.database_path)
-        vulnerable_schema = self.read_table_schemas(vulnerable_database_path)
-        self.assertEqual(secure_schema, vulnerable_schema)
+        with closing(sqlite3.connect(self.database_path)) as connection:
+            password_hash = connection.execute(
+                "SELECT password_hash FROM students WHERE username = ?",
+                ("maya.chen",),
+            ).fetchone()[0]
+        self.assertNotEqual(password_hash, "CampusDemo!2026")
+        self.assertTrue(check_password_hash(password_hash, "CampusDemo!2026"))
 
         for table_name, query in {
             "students": """

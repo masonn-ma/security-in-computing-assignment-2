@@ -27,7 +27,6 @@ from secure.database import (
     initialize_database,
 )
 
-
 def add_display_dates(announcements):
     """Format SQLite timestamps for human-readable announcement dates."""
     formatted_announcements = []

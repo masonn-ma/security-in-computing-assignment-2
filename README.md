@@ -14,19 +14,23 @@ deploy either application to a public or university network.
 
 Both apps provide student sign-in/out, a dashboard, course listings, student
 profiles, announcements, and fictional course activity. The intended security
-differences and local reproduction instructions are in
-[Attack demonstrations](./ai-docs/ATTACKS.md).
+differences and local reproduction instructions are in the
+[attack guide](./ai-docs/ATTACK_GUIDE.md).
 
 | Demonstration | Vulnerable app | Secure app |
 | --- | --- | --- |
-| SQL injection in login | Username is inserted into a SQL statement | Parameterized SQL query |
+| SQL injection in login | Username and password are concatenated into SQL for a local password-bypass demonstration | Parameterized SQL query |
 | IDOR / broken access control | Profile route does not check profile ownership | Server checks the signed-in student's ID |
 | Repeated login POSTs | No login rate limit | Five login POSTs per minute per client IP |
 | Stored XSS | Announcement content is explicitly marked safe for HTML | Jinja autoescaping and a Content Security Policy |
 
-Both versions still hash passwords using Werkzeug `pbkdf2:sha256` with 600,000
-iterations and a 16-character salt. SQL injection changes which account rows
-are selected, but the selected account's password hash must still verify.
+The vulnerable app intentionally stores its fictional demo passwords as
+plaintext and concatenates login input into SQL for the local demonstration.
+The secure app stores Werkzeug `pbkdf2:sha256` hashes with 600,000 iterations
+and a 16-character salt, and uses parameterized queries. Hashing protects
+stored credentials if a database is exposed; parameterized queries prevent
+SQL injection. These are separate security controls. Do not deploy the
+vulnerable app or reuse its sample passwords.
 
 ## Run with Docker Compose
 
@@ -186,9 +190,11 @@ $env:PYTHONPATH = "vulnerable;load_tester"
 python -m unittest discover -s tests -v
 ```
 
-Tests cover both apps' login and LMS behavior, each security difference, parity
-of schema/seed records/password-hash settings, and the tester's target and
-workload limits. Docker configuration can be checked with:
+Tests cover both apps' login and LMS behavior, security controls, and the
+tester target and workload limits. The vulnerable-app SQL injection test still
+asserts the previous password-verification behavior, so the full test suite
+needs that test updated before it can pass. Docker configuration can be checked
+with:
 
 ```powershell
 docker compose config --quiet
@@ -202,7 +208,7 @@ secure/             Independent secured Flask app and SQLite setup
 load_tester/        Bounded local-only login POST tester and separate image
 tests/              Focused app and tester tests
 ai-docs/BUILD.md    Original project specification
-ai-docs/ATTACKS.md  Local attack demonstrations and secure comparisons
+ai-docs/ATTACK_GUIDE.md  Quick local attack instructions
 docker-compose.yml  Loopback ports, private network, persistent DB mounts, limits
 ```
 

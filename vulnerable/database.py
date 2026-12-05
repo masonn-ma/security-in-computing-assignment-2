@@ -4,13 +4,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from werkzeug.security import generate_password_hash
-
-
 DEFAULT_DATABASE_PATH = Path(__file__).parent / "database" / "edutrack.db"
-PASSWORD_HASH_METHOD = "pbkdf2:sha256:600000"
-PASSWORD_SALT_LENGTH = 16
-
 
 def connect_to_database(database_path=DEFAULT_DATABASE_PATH):
     """Open a database connection with named columns and foreign keys enabled."""
@@ -31,7 +25,7 @@ def initialize_database(database_path=DEFAULT_DATABASE_PATH):
             CREATE TABLE IF NOT EXISTS students (
                 student_id INTEGER PRIMARY KEY,
                 username TEXT NOT NULL UNIQUE,
-                password_hash TEXT NOT NULL,
+                password TEXT NOT NULL,
                 full_name TEXT NOT NULL,
                 email TEXT NOT NULL,
                 program TEXT NOT NULL
@@ -88,32 +82,11 @@ def initialize_database(database_path=DEFAULT_DATABASE_PATH):
                 "Bachelor of Cybersecurity",
             ),
         ]
-        hashed_students = [
-            (
-                student_id,
-                username,
-                generate_password_hash(
-                    password,
-                    method=PASSWORD_HASH_METHOD,
-                    salt_length=PASSWORD_SALT_LENGTH,
-                ),
-                full_name,
-                email,
-                program,
-            )
-            for (
-                student_id,
-                username,
-                password,
-                full_name,
-                email,
-                program,
-            ) in students
-        ]
+        hashed_students = students
         connection.executemany(
             """
             INSERT INTO students
-                (student_id, username, password_hash, full_name, email, program)
+                (student_id, username, password, full_name, email, program)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             hashed_students,
