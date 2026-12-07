@@ -229,14 +229,14 @@ def create_app(database_path=None, secret_key=None, log_path=None):
     @app.route("/profile/<int:student_id>")
     @login_required
     def profile(student_id):
-        # Check ownership on the server before reading the requested record.
-        if student_id != session["student_id"]:
+        authenticated_student_id = session["student_id"]
+        if student_id != authenticated_student_id:
             abort(404)
 
         with closing(connect_to_database(app.config["DATABASE_PATH"])) as connection:
             profile_student = connection.execute(
                 "SELECT * FROM students WHERE student_id = ?",
-                (student_id,),
+                (authenticated_student_id,),
             ).fetchone()
             if profile_student is None:
                 abort(404)
@@ -248,7 +248,7 @@ def create_app(database_path=None, secret_key=None, log_path=None):
                 WHERE enrollments.student_id = ?
                 ORDER BY courses.course_code
                 """,
-                (student_id,),
+                (authenticated_student_id,),
             ).fetchall()
 
         return render_template(
