@@ -61,6 +61,44 @@ def initialize_database(database_path=DEFAULT_DATABASE_PATH):
                 content TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+
+            CREATE TABLE IF NOT EXISTS announcement_archive (
+                archive_id INTEGER PRIMARY KEY,
+                announcement_id INTEGER NOT NULL,
+                course_id INTEGER NOT NULL,
+                author_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                operation TEXT NOT NULL CHECK (operation IN ('UPDATE', 'DELETE'))
+            );
+
+            CREATE TRIGGER IF NOT EXISTS archive_announcement_after_update
+            AFTER UPDATE ON announcements
+            BEGIN
+                INSERT INTO announcement_archive (
+                    announcement_id, course_id, author_id, title, content,
+                    created_at, operation
+                )
+                VALUES (
+                    OLD.announcement_id, OLD.course_id, OLD.author_id, OLD.title,
+                    OLD.content, OLD.created_at, 'UPDATE'
+                );
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS archive_announcement_after_delete
+            AFTER DELETE ON announcements
+            BEGIN
+                INSERT INTO announcement_archive (
+                    announcement_id, course_id, author_id, title, content,
+                    created_at, operation
+                )
+                VALUES (
+                    OLD.announcement_id, OLD.course_id, OLD.author_id, OLD.title,
+                    OLD.content, OLD.created_at, 'DELETE'
+                );
+            END;
             """
         )
 

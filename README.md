@@ -27,6 +27,11 @@ showcasing the secure app's protections are in the
 | Repeated login POSTs | No login rate limit | Five login POSTs per minute per client IP |
 | Stored XSS | Announcement content is explicitly marked safe for HTML | Jinja autoescaping and a Content Security Policy |
 
+The secure SQLite database also archives previous announcement versions in an
+`announcement_archive` table when announcements are updated or deleted. This
+trigger-based archive demonstrates data recovery/auditing as an additional
+control; it does not prevent SQL injection or replace parameterized queries.
+
 The vulnerable app intentionally stores its fictional demo passwords as
 plaintext and concatenates login input into SQL for the local demonstration.
 The secure app stores Werkzeug `pbkdf2:sha256` hashes with 600,000 iterations

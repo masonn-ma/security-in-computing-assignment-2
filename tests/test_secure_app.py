@@ -63,14 +63,21 @@ class SecureEduTrackTests(unittest.TestCase):
         vulnerable_schema = dict(self.read_table_schemas(vulnerable_database_path))
         self.assertIn("password_hash TEXT NOT NULL", secure_schema["students"])
         self.assertIn("password TEXT NOT NULL", vulnerable_schema["students"])
+        shared_tables = {"courses", "enrollments", "announcements"}
         self.assertEqual(
-            {name: sql for name, sql in secure_schema.items() if name != "students"},
+            {
+                name: sql
+                for name, sql in secure_schema.items()
+                if name in shared_tables
+            },
             {
                 name: sql
                 for name, sql in vulnerable_schema.items()
-                if name != "students"
+                if name in shared_tables
             },
         )
+        self.assertIn("announcement_archive", secure_schema)
+        self.assertNotIn("announcement_archive", vulnerable_schema)
 
         with closing(sqlite3.connect(self.database_path)) as connection:
             password_hash = connection.execute(
@@ -97,6 +104,54 @@ class SecureEduTrackTests(unittest.TestCase):
                     self.read_table_records(self.database_path, query),
                     self.read_table_records(vulnerable_database_path, query),
                 )
+
+    def test_announcement_updates_and_deletes_are_archived(self):
+        with closing(sqlite3.connect(self.database_path)) as connection:
+            announcement_ids = {
+                title: connection.execute(
+                    "SELECT announcement_id FROM announcements WHERE title = ?",
+                    (title,),
+                ).fetchone()[0]
+                for title in (
+                    "Project checkpoint",
+                    "Welcome to Security in Computing",
+                )
+            }
+            connection.execute(
+                "UPDATE announcements SET title = ? WHERE announcement_id = ?",
+                ("Revised project checkpoint", announcement_ids["Project checkpoint"]),
+            )
+            connection.execute(
+                "DELETE FROM announcements WHERE announcement_id = ?",
+                (announcement_ids["Welcome to Security in Computing"],),
+            )
+            connection.commit()
+
+            archived_rows = connection.execute(
+                """
+                SELECT announcement_id, operation, title, content
+                FROM announcement_archive
+                ORDER BY archive_id
+                """
+            ).fetchall()
+
+        self.assertEqual(
+            archived_rows,
+            [
+                (
+                    announcement_ids["Project checkpoint"],
+                    "UPDATE",
+                    "Project checkpoint",
+                    "Please review the project brief before next week's workshop.",
+                ),
+                (
+                    announcement_ids["Welcome to Security in Computing"],
+                    "DELETE",
+                    "Welcome to Security in Computing",
+                    "The course overview and learning resources are now available.",
+                ),
+            ],
+        )
 
     def read_table_schemas(self, database_path):
         with closing(sqlite3.connect(database_path)) as connection:

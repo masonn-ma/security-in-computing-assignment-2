@@ -81,6 +81,25 @@ server-side authorization, safe SQL handling, output escaping, or login
 rate-limiting. It is a local request-filtering demonstration, not protection
 against volumetric network-level DDoS attacks.
 
+## Announcement archival triggers
+
+The secure SQLite database has an `announcement_archive` table and triggers
+that preserve the previous announcement row when an announcement is updated or
+deleted. Each archived row records the operation and original announcement
+fields.
+
+The current UI does not provide announcement editing or deletion, so use the
+focused test to demonstrate the triggers safely against a temporary database:
+
+```powershell
+$env:PYTHONPATH = "vulnerable;load_tester"
+python -m unittest discover -s tests -p "test_secure_app.py" -v
+```
+
+Look for `test_announcement_updates_and_deletes_are_archived`. It updates one
+sample announcement, deletes another, and verifies that both previous versions
+were captured.
+
 ## Stored cross-site scripting protection
 
 1. Sign in to Secure EduTrack as Maya and open Announcements.
