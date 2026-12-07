@@ -29,15 +29,18 @@ services:
     build:
       context: .
       dockerfile: secure/Dockerfile
-    ports:
-      - "127.0.0.1:3457:5000"
+    expose:
+      - "5000"
+    environment:
+      SECURE_LOG_PATH: /app/secure/logs/security.log
+      TRUST_PROXY_HEADERS: "true"
     volumes:
       - ./secure/database:/app/secure/database
+      - ./secure/logs:/app/secure/logs
     cpus: ${APP_CPU_LIMIT:-0.50}
     mem_limit: ${APP_MEMORY_LIMIT:-256m}
     networks:
-      - edutrack-host
-      - edutrack-private
+      - edutrack-secure-backend
     healthcheck:
       test:
         - CMD
@@ -48,6 +51,28 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+
+  edutrack-secure-waf:
+    image: owasp/modsecurity-crs:nginx
+    environment:
+      BACKEND: http://edutrack-secure:5000
+      PORT: "8080"
+      MODSEC_RULE_ENGINE: "On"
+      PARANOIA: "1"
+      BLOCKING_PARANOIA: "1"
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+    ports:
+      - "127.0.0.1:3457:8080"
+    cpus: ${WAF_CPU_LIMIT:-0.50}
+    mem_limit: ${WAF_MEMORY_LIMIT:-256m}
+    networks:
+      - edutrack-host
+      - edutrack-private
+      - edutrack-secure-backend
+    depends_on:
+      edutrack-secure:
+        condition: service_healthy
 
   edutrack-load-tester:
     profiles:
@@ -62,11 +87,13 @@ services:
     depends_on:
       edutrack-vulnerable:
         condition: service_healthy
-      edutrack-secure:
+      edutrack-secure-waf:
         condition: service_healthy
 
 networks:
   edutrack-host:
     driver: bridge
   edutrack-private:
+    internal: true
+  edutrack-secure-backend:
     internal: true

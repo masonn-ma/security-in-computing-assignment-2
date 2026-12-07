@@ -12,13 +12,12 @@ from urllib.parse import urlparse
 import requests
 
 
-ALLOWED_HOSTS = {
-    "127.0.0.1",
-    "localhost",
-    "edutrack-vulnerable",
-    "edutrack-secure",
+ALLOWED_TARGETS = {
+    "127.0.0.1": {3456, 3457, 5000, 5001},
+    "localhost": {3456, 3457, 5000, 5001},
+    "edutrack-vulnerable": {5000},
+    "edutrack-secure-waf": {8080},
 }
-ALLOWED_PORTS = {3456, 3457, 5000, 5001}
 MAX_REQUESTS = 500
 MAX_WORKERS = 10
 MAX_DURATION_SECONDS = 120
@@ -48,8 +47,8 @@ def validate_arguments(args):
     parsed = urlparse(args.url)
     if (
         parsed.scheme != "http"
-        or parsed.hostname not in ALLOWED_HOSTS
-        or parsed.port not in ALLOWED_PORTS
+        or parsed.hostname not in ALLOWED_TARGETS
+        or parsed.port not in ALLOWED_TARGETS[parsed.hostname]
         or parsed.path != "/login"
         or parsed.query
         or parsed.fragment

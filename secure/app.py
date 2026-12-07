@@ -1,11 +1,14 @@
 """Secure EduTrack Flask application for local security comparison."""
 
+import logging
 import os
 import secrets
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timedelta
 from functools import wraps
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 from flask import (
     Flask,
@@ -19,6 +22,7 @@ from flask import (
 )
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
 
 from secure.database import (
@@ -38,16 +42,46 @@ def add_display_dates(announcements):
     return formatted_announcements
 
 
-def create_app(database_path=None, secret_key=None):
+def create_app(database_path=None, secret_key=None, log_path=None):
     """Create the standalone secure EduTrack application."""
     app = Flask(__name__)
     app.config["DATABASE_PATH"] = str(database_path or DEFAULT_DATABASE_PATH)
     app.config["RATELIMIT_STORAGE_URI"] = "memory://"
     app.config["RATELIMIT_HEADERS_ENABLED"] = True
+    app.config["TRUST_PROXY_HEADERS"] = (
+        os.environ.get("TRUST_PROXY_HEADERS", "").lower() == "true"
+    )
     app.secret_key = (
         secret_key or os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
     )
     initialize_database(app.config["DATABASE_PATH"])
+
+    security_log_path = Path(
+        log_path
+        or os.environ.get("SECURE_LOG_PATH")
+        or Path(__file__).parent / "logs" / "security.log"
+    )
+    security_log_path.parent.mkdir(parents=True, exist_ok=True)
+    app.config["SECURITY_LOG_PATH"] = str(security_log_path)
+    security_logger = logging.getLogger(
+        f"{app.logger.name}.security.{id(app)}"
+    )
+    security_logger.setLevel(logging.INFO)
+    security_logger.propagate = False
+    security_log_handler = RotatingFileHandler(
+        security_log_path,
+        maxBytes=1_048_576,
+        backupCount=5,
+        encoding="utf-8",
+    )
+    security_log_handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    )
+    security_logger.addHandler(security_log_handler)
+    app.extensions["security_event_logger"] = security_logger
+
+    if app.config["TRUST_PROXY_HEADERS"]:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
     # This app uses a local in-memory counter, suitable for the educational demo.
     limiter = Limiter(
@@ -332,6 +366,12 @@ def create_app(database_path=None, secret_key=None):
 
     @app.errorhandler(429)
     def handle_rate_limit(error):
+        security_logger.warning(
+            "event=rate_limit_exceeded client_ip=%s method=%s endpoint=%s",
+            request.remote_addr,
+            request.method,
+            request.endpoint or "unknown",
+        )
         return (
             render_template(
                 "error.html",

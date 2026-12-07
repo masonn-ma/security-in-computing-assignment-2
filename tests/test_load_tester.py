@@ -13,6 +13,8 @@ def arguments(**overrides):
         "requests": 20,
         "workers": 2,
         "duration": 15,
+        "rate": 2,
+        "json_progress": False,
         "connect_timeout": 2,
         "read_timeout": 5,
         "username": "maya.chen",
@@ -29,7 +31,7 @@ class LoadTesterSafetyTests(unittest.TestCase):
             "http://127.0.0.1:5001/login",
             "http://localhost:3456/login",
             "http://edutrack-vulnerable:5000/login",
-            "http://edutrack-secure:5000/login",
+            "http://edutrack-secure-waf:8080/login",
         ):
             with self.subTest(url=url):
                 validate_arguments(arguments(url=url))
@@ -40,6 +42,7 @@ class LoadTesterSafetyTests(unittest.TestCase):
             "http://example.com:5000/login",
             "http://edutrack-vulnerable:5000/",
             "http://edutrack-vulnerable:8080/login",
+            "http://edutrack-secure:5000/login",
         ):
             with self.subTest(url=url):
                 with self.assertRaises(ValueError):
@@ -62,9 +65,9 @@ class LoadTesterSafetyTests(unittest.TestCase):
     def test_run_stops_at_the_configured_request_cap(self):
         fixed_response = {"status": 302, "elapsed_ms": 1.0, "failure": None}
         with patch("load_test.record_request", return_value=fixed_response):
-            results = run_test(arguments(requests=3, workers=2))
+            summary = run_test(arguments(requests=3, workers=2))
 
-        self.assertEqual(len(results), 3)
+        self.assertEqual(summary["completed"], 3)
 
 
 if __name__ == "__main__":

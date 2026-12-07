@@ -37,9 +37,9 @@ TARGETS = {
         "host_url": "http://127.0.0.1:3456/login",
     },
     "2": {
-        "label": "Secure EduTrack",
-        "service": "edutrack-secure",
-        "internal_url": "http://edutrack-secure:5000/login",
+        "label": "Secure EduTrack via WAF",
+        "service": "edutrack-secure-waf",
+        "internal_url": "http://edutrack-secure-waf:8080/login",
         "host_url": "http://127.0.0.1:3457/login",
     },
 }
@@ -92,7 +92,7 @@ def ask_bounded_float(prompt, default, minimum, maximum):
 def choose_target():
     console.print(Panel(
         "[bold]1[/bold]  Vulnerable EduTrack  [dim](localhost:3456)[/dim]\n"
-        "[bold]2[/bold]  Secure EduTrack      [dim](localhost:3457)[/dim]",
+        "[bold]2[/bold]  Secure EduTrack + WAF [dim](localhost:3457)[/dim]",
         title="Select one local target",
         border_style="cyan",
     ))
@@ -117,8 +117,10 @@ def ensure_docker():
 
 
 def start_services():
-    console.print("\n[cyan]Starting both EduTrack services and waiting for health checks...[/cyan]")
-    result = compose("up", "-d", "edutrack-vulnerable", "edutrack-secure")
+    console.print("\n[cyan]Starting EduTrack services and waiting for health checks...[/cyan]")
+    result = compose(
+        "up", "-d", "edutrack-vulnerable", "edutrack-secure-waf"
+    )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "Could not start EduTrack services.")
     console.print("[green]Compose services started.[/green]")

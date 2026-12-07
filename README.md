@@ -7,15 +7,18 @@ share the same fictional LMS features and sample data:
 - **Secure EduTrack** shows corresponding server-side protections.
 
 The applications have separate source trees, dependencies, SQLite databases, and
-Docker containers. This project is for isolated, local learning only. Do not
-deploy either application to a public or university network.
+Docker containers. The secure application is exposed through an OWASP
+ModSecurity/Core Rule Set WAF container; its Flask container is not published
+directly. This project is for isolated, local learning only. Do not deploy either
+application to a public or university network.
 
 ## Features
 
 Both apps provide student sign-in/out, a dashboard, course listings, student
-profiles, announcements, and fictional course activity. The intended security
-differences and local reproduction instructions are in the
-[attack guide](./ai-docs/ATTACK_GUIDE.md).
+profiles, announcements, and fictional course activity. Local attack
+demonstrations are in the [attack guide](./docs/ATTACK_GUIDE.md); steps for
+showcasing the secure app's protections are in the
+[security defense guide](./docs/SECURITY_DEFENSE_GUIDE.md).
 
 | Demonstration | Vulnerable app | Secure app |
 | --- | --- | --- |
@@ -46,15 +49,36 @@ docker compose ps
 Open the apps:
 
 - Vulnerable: <http://localhost:3456>
-- Secure: <http://localhost:3457>
+- Secure, through the WAF: <http://localhost:3457>
 
-Both ports are published only on the host's loopback interface. The apps and
-tester share an internal Compose network; the apps also join a bridge network
-used for host-port publishing, while the tester is attached only to the
-internal network and has no external network route. Each app mounts a different
-local database directory. The containers use one Gunicorn worker each; this
-keeps the secure app's in-memory rate limit counter consistent for this
-demonstration.
+Both published ports are bound only to the host's loopback interface. The
+vulnerable app remains directly accessible on port 3456. Port 3457 belongs to
+the OWASP ModSecurity/Core Rule Set WAF, which forwards allowed requests to the
+secure Flask app. The secure app has no published host port, so normal host
+traffic cannot bypass the WAF. The secure app and WAF share a dedicated internal
+backend network. The vulnerable app and tester use a separate internal network;
+the WAF joins that network and a bridge network for host-port publishing, while
+the tester has no external network route. Each app mounts a different local
+database directory. Secure-side rate-limit events are written to
+`secure/logs/security.log`, with rotation after 1 MiB and up to five backup
+files. WAF audit events are available through Docker logs.
+The containers use one Gunicorn worker each; this keeps the secure app's
+in-memory rate limit counter consistent for this demonstration.
+
+The WAF uses the community OWASP Core Rule Set at its default paranoia level 1.
+It supplements, and does not replace, the Flask application's security
+controls. To demonstrate a blocked request, send a harmless XSS-shaped query
+string:
+
+```powershell
+curl.exe -i "http://localhost:3457/?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E"
+```
+
+The WAF should return HTTP 403. Normal requests, including the sign-in flow,
+should pass through. WAF rules can produce false positives; review and tune them
+for real applications. The Compose setup uses the image's rolling `nginx` tag
+for this local exercise; pin and maintain a specific image version/digest for
+any deployment.
 
 ### Run the bounded POST tester
 
@@ -72,9 +96,15 @@ Repeat with the secure target for a comparison:
 
 ```powershell
 docker compose --profile testing run --rm edutrack-load-tester `
-  --url http://edutrack-secure:5000/login `
+  --url http://edutrack-secure-waf:8080/login `
   --requests 12 --workers 2 --duration 10
 ```
+
+The secure test goes through the WAF. The Flask app trusts the single
+`X-Forwarded-For` hop supplied by this WAF so that its login rate limit can
+continue to distinguish client addresses. Do not expose the Flask container
+directly or enable trusted proxy headers unless requests can only reach it
+through that trusted proxy.
 
 Each run reuses one fixed fictional username/password pair and does not attempt
 multiple passwords. The tester only accepts the local EduTrack hosts, HTTP
@@ -84,7 +114,7 @@ timeouts are also bounded (defaults: 2 and 5 seconds; maxima: 10 and 20
 seconds). A request already in progress when the duration window ends may
 finish within its configured timeout.
 
-The summary reports attempted requests, HTTP status groups (including 429),
+The summary reports attempted requests, HTTP status groups (including 403 and 429),
 failures, and response-time statistics. For a fair comparison, run the same
 request count, worker count, duration, and fixed payload against both apps.
 The secure rate limit is per client IP and its in-memory counter resets when
@@ -100,6 +130,8 @@ recreating the services:
 ```powershell
 $env:APP_CPU_LIMIT = "0.75"
 $env:APP_MEMORY_LIMIT = "384m"
+$env:WAF_CPU_LIMIT = "0.50"
+$env:WAF_MEMORY_LIMIT = "256m"
 $env:LOAD_TESTER_CPU_LIMIT = "0.25"
 $env:LOAD_TESTER_MEMORY_LIMIT = "128m"
 docker compose up -d --force-recreate
@@ -117,12 +149,15 @@ View logs or stop the environment:
 
 ```powershell
 docker compose logs -f edutrack-vulnerable
+docker compose logs -f edutrack-secure-waf
+Get-Content .\secure\logs\security.log -Tail 10
 docker compose down
 ```
 
 The SQLite files are bind-mounted at `vulnerable/database/edutrack.db` and
-`secure/database/edutrack.db`; they remain after `docker compose down`. The
-application initializes a missing database and sample data when it starts.
+`secure/database/edutrack.db`; they remain after `docker compose down`. Secure
+application security logs are also kept in `secure/logs/`. The application
+initializes a missing database and sample data when it starts.
 To reset demo data, stop the apps and remove only the relevant database file:
 
 ```powershell
@@ -168,8 +203,10 @@ python .\load_tester\load_test.py `
   --requests 12 --workers 2 --duration 10
 ```
 
-Use port 5001 to target the secure app. The local tester accepts only loopback
-or EduTrack Compose targets.
+Use port 5001 to target the secure app directly. The local tester accepts only
+loopback or EduTrack Compose targets. Running the Flask app directly on port
+5001 bypasses the Docker WAF; the Docker Compose secure URL on port 3457 passes
+through it.
 
 ## Sample accounts
 
@@ -191,7 +228,8 @@ python -m unittest discover -s tests -v
 ```
 
 Tests cover both apps' login and LMS behavior, security controls, and the
-tester target and workload limits. The vulnerable-app SQL injection test still
+tester target and workload limits. They also verify that rate-limit events are
+logged without recording credentials. The vulnerable-app SQL injection test still
 asserts the previous password-verification behavior, so the full test suite
 needs that test updated before it can pass. Docker configuration can be checked
 with:
@@ -204,12 +242,13 @@ docker compose config --quiet
 
 ```text
 vulnerable/         Independent intentionally vulnerable Flask app and SQLite setup
-secure/             Independent secured Flask app and SQLite setup
+secure/             Secured Flask app, SQLite setup, and security event logs
 load_tester/        Bounded local-only login POST tester and separate image
 tests/              Focused app and tester tests
 ai-docs/BUILD.md    Original project specification
-ai-docs/ATTACK_GUIDE.md  Quick local attack instructions
-docker-compose.yml  Loopback ports, private network, persistent DB mounts, limits
+docs/ATTACK_GUIDE.md  Local vulnerable-app attack demonstrations
+docs/SECURITY_DEFENSE_GUIDE.md  Secure-app defense demonstrations
+docker-compose.yml  Loopback ports, private network, WAF, persistent mounts, limits
 ```
 
 ## Scope and limitations
@@ -219,5 +258,6 @@ records are sample data; the settings page is a placeholder, and search,
 notifications, and study activities are illustrative UI content. The secure
 app's in-memory rate limiter is intended to make a local comparison easy to
 inspect; it is not distributed protection or a complete defense against
-denial-of-service attacks. No load-testing command should target anything
-outside this local project.
+denial-of-service attacks. The WAF and resource limits are demonstrations, not
+protection against volumetric network-level DDoS attacks. No load-testing
+command should target anything outside this local project.

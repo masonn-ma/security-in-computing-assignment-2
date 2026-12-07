@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from werkzeug.security import check_password_hash
 
@@ -17,12 +18,21 @@ class SecureEduTrackTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.database_path = Path(self.temporary_directory.name) / "edutrack-test.db"
+        self.log_path = Path(self.temporary_directory.name) / "security.log"
         initialize_database(self.database_path)
-        self.app = create_app(self.database_path, secret_key="unit-test-secret")
+        self.app = create_app(
+            self.database_path,
+            secret_key="unit-test-secret",
+            log_path=self.log_path,
+        )
         self.app.config["TESTING"] = True
         self.client = self.app.test_client()
 
     def tearDown(self):
+        logger = self.app.extensions["security_event_logger"]
+        for handler in logger.handlers[:]:
+            handler.close()
+            logger.removeHandler(handler)
         self.temporary_directory.cleanup()
 
     def sign_in(self, username="maya.chen", password="CampusDemo!2026"):
@@ -193,6 +203,48 @@ class SecureEduTrackTests(unittest.TestCase):
 
         self.assertEqual(last_response.status_code, 429)
         self.assertIn(b"Too many sign-in requests", last_response.data)
+
+    def test_rate_limit_event_is_logged_without_credentials(self):
+        password = "do-not-log-this-password"
+        for _ in range(6):
+            self.client.post(
+                "/login",
+                data={"username": "maya.chen", "password": password},
+            )
+
+        log_contents = self.log_path.read_text(encoding="utf-8")
+        self.assertIn("event=rate_limit_exceeded", log_contents)
+        self.assertIn("client_ip=127.0.0.1", log_contents)
+        self.assertNotIn(password, log_contents)
+
+    def test_trusted_proxy_address_is_used_in_rate_limit_log(self):
+        proxy_log_path = Path(self.temporary_directory.name) / "proxy-security.log"
+        with patch.dict("os.environ", {"TRUST_PROXY_HEADERS": "true"}):
+            proxy_app = create_app(
+                self.database_path,
+                secret_key="proxy-test-secret",
+                log_path=proxy_log_path,
+            )
+        proxy_app.config["TESTING"] = True
+        proxy_client = proxy_app.test_client()
+
+        logger = proxy_app.extensions["security_event_logger"]
+        try:
+            for _ in range(6):
+                proxy_client.post(
+                    "/login",
+                    data={"username": "maya.chen", "password": "wrong-password"},
+                    headers={"X-Forwarded-For": "203.0.113.42"},
+                )
+        finally:
+            for handler in logger.handlers[:]:
+                handler.close()
+                logger.removeHandler(handler)
+
+        self.assertIn(
+            "client_ip=203.0.113.42",
+            proxy_log_path.read_text(encoding="utf-8"),
+        )
 
     def test_logout_clears_the_student_session(self):
         self.sign_in()
