@@ -30,8 +30,10 @@ class LoadTesterSafetyTests(unittest.TestCase):
             "http://127.0.0.1:5000/login",
             "http://127.0.0.1:5001/login",
             "http://localhost:3456/login",
+            "http://localhost:3458/login",
             "http://edutrack-vulnerable:5000/login",
             "http://edutrack-secure-waf:8080/login",
+            "http://edutrack-patched-waf:8080/login",
         ):
             with self.subTest(url=url):
                 validate_arguments(arguments(url=url))

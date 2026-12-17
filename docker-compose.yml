@@ -79,6 +79,64 @@ services:
       edutrack-secure:
         condition: service_healthy
 
+  edutrack-patched:
+    profiles:
+      - patched
+    build:
+      context: ./patched-demo
+      dockerfile: secure/Dockerfile
+    expose:
+      - "5000"
+    environment:
+      SECURE_LOG_PATH: /app/secure/logs/security.log
+      TRUST_PROXY_HEADERS: "true"
+    volumes:
+      - ./patched-demo/secure/database:/app/secure/database
+      - ./patched-demo/secure/logs:/app/secure/logs
+    cpus: ${APP_CPU_LIMIT:-0.50}
+    mem_limit: ${APP_MEMORY_LIMIT:-256m}
+    networks:
+      - edutrack-patched-backend
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/login', timeout=2).close()"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  edutrack-patched-waf:
+    profiles:
+      - patched
+    image: owasp/modsecurity-crs:nginx
+    environment:
+      BACKEND: http://edutrack-patched:5000
+      PORT: "8080"
+      MODSEC_RULE_ENGINE: "On"
+      PARANOIA: "1"
+      BLOCKING_PARANOIA: "1"
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+    ports:
+      - "127.0.0.1:3458:8080"
+    volumes:
+      - ./secure/waf/location_common.conf.template:/etc/nginx/templates/includes/location_common.conf.template:ro
+      - ./secure/waf/403.html:/usr/share/nginx/html/403.html:ro
+      - ./secure/waf/50x.html:/usr/share/nginx/html/50x.html:ro
+      - ./secure/waf/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+    cpus: ${WAF_CPU_LIMIT:-0.50}
+    mem_limit: ${WAF_MEMORY_LIMIT:-256m}
+    networks:
+      - edutrack-host
+      - edutrack-private
+      - edutrack-patched-backend
+    depends_on:
+      edutrack-patched:
+        condition: service_healthy
+
   edutrack-load-tester:
     profiles:
       - testing
@@ -101,4 +159,6 @@ networks:
   edutrack-private:
     internal: true
   edutrack-secure-backend:
+    internal: true
+  edutrack-patched-backend:
     internal: true

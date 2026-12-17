@@ -42,6 +42,13 @@ TARGETS = {
         "internal_url": "http://edutrack-secure-waf:8080/login",
         "host_url": "http://127.0.0.1:3457/login",
     },
+    "3": {
+        "label": "Patched EduTrack via WAF",
+        "service": "edutrack-patched-waf",
+        "internal_url": "http://edutrack-patched-waf:8080/login",
+        "host_url": "http://127.0.0.1:3458/login",
+        "requires_patch": True,
+    },
 }
 
 MAX_REQUESTS = 500
@@ -92,15 +99,16 @@ def ask_bounded_float(prompt, default, minimum, maximum):
 def choose_target():
     console.print(Panel(
         "[bold]1[/bold]  Vulnerable EduTrack  [dim](localhost:3456)[/dim]\n"
-        "[bold]2[/bold]  Secure EduTrack + WAF [dim](localhost:3457)[/dim]",
+        "[bold]2[/bold]  Secure EduTrack + WAF [dim](localhost:3457)[/dim]\n"
+        "[bold]3[/bold]  Patched EduTrack + WAF [dim](localhost:3458)[/dim]",
         title="Select one local target",
         border_style="cyan",
     ))
     while True:
-        choice = console.input("Target [1/2]: ").strip()
+        choice = console.input("Target [1/2/3]: ").strip()
         if choice in TARGETS:
             return TARGETS[choice]
-        console.print("[yellow]Choose 1 or 2.[/yellow]")
+        console.print("[yellow]Choose 1, 2, or 3.[/yellow]")
 
 
 def ensure_docker():
@@ -116,13 +124,32 @@ def ensure_docker():
         raise RuntimeError("Docker Compose is unavailable. Start Docker Desktop and retry.")
 
 
-def start_services():
+def start_services(target):
+    if target.get("requires_patch") and not (
+        ROOT / "patched-demo" / "secure" / "app.py"
+    ).is_file():
+        raise RuntimeError(
+            "Generate the patched app first with "
+            "'python scripts/apply-security-patches.py'."
+        )
+
     console.print("\n[cyan]Starting EduTrack services and waiting for health checks...[/cyan]")
     result = compose(
         "up", "-d", "edutrack-vulnerable", "edutrack-secure-waf"
     )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "Could not start EduTrack services.")
+
+    if target.get("requires_patch"):
+        console.print("[cyan]Building and starting the patched app behind its WAF...[/cyan]")
+        result = compose(
+            "--profile", "patched", "up", "-d", "--build", target["service"]
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                result.stderr.strip() or "Could not start the patched EduTrack services."
+            )
+
     console.print("[green]Compose services started.[/green]")
 
     console.print("[cyan]Building the bounded load-tester image...[/cyan]")
@@ -377,12 +404,12 @@ def main():
         duration = ask_bounded_int("Maximum duration (seconds)", 60, 1, MAX_DURATION)
         rate = ask_bounded_float("Maximum average request rate (req/s)", 2.0, 0.1, MAX_RATE)
 
-        console.print("\n[cyan]This tool is restricted to the two local EduTrack Compose services.[/cyan]")
+        console.print("\n[cyan]This tool is restricted to the three local EduTrack Compose targets.[/cyan]")
         if console.input("Continue? [y/N]: ").strip().lower() != "y":
             console.print("Cancelled.")
             return
 
-        start_services()
+        start_services(target)
         run_dashboard(target, requests_cap, workers, duration, rate)
     except KeyboardInterrupt:
         console.print("\n[yellow]Cancelled.[/yellow]")

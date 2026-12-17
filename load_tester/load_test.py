@@ -13,10 +13,11 @@ import requests
 
 
 ALLOWED_TARGETS = {
-    "127.0.0.1": {3456, 3457, 5000, 5001},
-    "localhost": {3456, 3457, 5000, 5001},
+    "127.0.0.1": {3456, 3457, 3458, 5000, 5001},
+    "localhost": {3456, 3457, 3458, 5000, 5001},
     "edutrack-vulnerable": {5000},
     "edutrack-secure-waf": {8080},
+    "edutrack-patched-waf": {8080},
 }
 MAX_REQUESTS = 500
 MAX_WORKERS = 10

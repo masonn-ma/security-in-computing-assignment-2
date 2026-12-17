@@ -9,6 +9,7 @@ on your own machine. Do not expose it to the internet or target other systems.**
 - [Start the lab](#start-the-lab)
 - [Demo accounts](#demo-accounts)
 - [Try the security demos](#try-the-security-demos)
+- [Present the patch workflow](#present-the-patch-workflow)
 - [Run the bounded login tester](#run-the-bounded-login-tester)
 - [Open the live dashboard](#open-the-live-dashboard)
 - [Run without Docker](#run-without-docker)
@@ -98,6 +99,58 @@ compare them; HTTP 429 means the limit is working.
 The secure database also archives previous announcement versions when they
 are updated or deleted. The focused secure-app tests verify this behavior.
 
+## Present the patch workflow
+
+For a before-and-after presentation, first show the vulnerable app, then compare
+the source, apply the security patch, and run the generated app. The script keeps
+`vulnerable/` unchanged and creates a separate `patched-demo/` directory.
+
+1. Start the vulnerable app and show a demo such as the SQL injection example:
+
+   ```powershell
+   docker compose up -d edutrack-vulnerable
+   ```
+
+   Open <http://localhost:3456>.
+
+2. Show the vulnerable and secure code side by side, or compare their changes:
+
+   ```powershell
+   git --no-pager diff --no-index .\vulnerable\app.py .\secure\app.py
+   ```
+
+   `git diff --no-index` returns exit code 1 when files differ; that is expected.
+
+3. Generate a fresh patched copy from the vulnerable app:
+
+   ```powershell
+   python .\scripts\apply-security-patches.py
+   ```
+
+   The script builds a unified patch from the repository's secure implementation,
+   verifies that it applies cleanly, and applies it to the copied source. It does
+   not overwrite either app or copy either app's database.
+
+4. Start the patched app behind its own WAF:
+
+   ```powershell
+   docker compose --profile patched up -d --build edutrack-patched-waf
+   ```
+
+   Open <http://localhost:3458> and repeat the demo. The patched app is only
+   reachable through its WAF; the original secure app remains available at
+   <http://localhost:3457>. The patched app has its own database and logs.
+   Stop only the patched services (the original apps remain running) with:
+
+   ```powershell
+   docker compose --profile patched stop edutrack-patched-waf edutrack-patched
+   ```
+
+   To run the generated patched app without the WAF for direct comparison, use
+   `python -m pip install -r .\patched-demo\secure\requirements.txt`, then
+   `Push-Location .\patched-demo` followed by `python -m secure.app`, then open
+   <http://127.0.0.1:5001>.
+
 ## Run the bounded login tester
 
 Build the optional tester image as part of the [startup steps](#start-the-lab),
@@ -131,10 +184,12 @@ py -m pip install -r load_tester/host-requirements.txt
 py load_tester/dashboard.py
 ```
 
-Choose the vulnerable or secure app when prompted. The dashboard starts the
-services, runs a bounded test, and shows response results, health, CPU, and
-memory. It is limited to 500 requests, 4 workers, 120 seconds, and 5 requests
-per second. Press `Q` or `Ctrl+C` to stop.
+Choose the vulnerable app, secure app + WAF, or patched app + WAF when prompted.
+Generate the patched app with `python .\scripts\apply-security-patches.py`
+before selecting it. The dashboard starts the needed services, runs a bounded
+test, and shows response results, health, CPU, and memory. It is limited to 500
+requests, 4 workers, 120 seconds, and 5 requests per second. Press `Q` or
+`Ctrl+C` to stop.
 
 ## Run without Docker
 
