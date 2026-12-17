@@ -64,6 +64,11 @@ services:
       ANOMALY_OUTBOUND: "4"
     ports:
       - "127.0.0.1:3457:8080"
+    volumes:
+      - ./secure/waf/location_common.conf.template:/etc/nginx/templates/includes/location_common.conf.template:ro
+      - ./secure/waf/403.html:/usr/share/nginx/html/403.html:ro
+      - ./secure/waf/50x.html:/usr/share/nginx/html/50x.html:ro
+      - ./secure/waf/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
     cpus: ${WAF_CPU_LIMIT:-0.50}
     mem_limit: ${WAF_MEMORY_LIMIT:-256m}
     networks:

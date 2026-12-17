@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from flask import abort
 from werkzeug.security import check_password_hash
 
 from secure.app import create_app
@@ -177,6 +178,12 @@ class SecureEduTrackTests(unittest.TestCase):
         self.assertIn(b"was not recognised", response.data)
         self.assertEqual(self.client.get("/").status_code, 302)
 
+    def test_waf_blocked_login_shows_generic_credentials_message(self):
+        response = self.client.get("/login?login_error=1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"was not recognised", response.data)
+
     def test_sql_injection_payload_is_treated_as_a_username(self):
         response = self.client.post(
             "/login",
@@ -196,7 +203,41 @@ class SecureEduTrackTests(unittest.TestCase):
         response = self.client.get("/profile/1002")
 
         self.assertEqual(response.status_code, 404)
+        self.assertIn(b"Page not found", response.data)
         self.assertNotIn(b"Jordan Lee", response.data)
+
+    def test_forbidden_requests_show_a_friendly_403_page(self):
+        self.app.add_url_rule(
+            "/forbidden-test",
+            "forbidden_test",
+            lambda: abort(403),
+        )
+
+        response = self.client.get("/forbidden-test")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn(b"access to this page", response.data)
+        self.assertIn(b"Return to sign in", response.data)
+
+    def test_unknown_pages_show_a_friendly_404_page(self):
+        response = self.client.get("/page-that-does-not-exist")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertIn(b"Page not found", response.data)
+        self.assertIn(b"Return to sign in", response.data)
+
+    def test_server_errors_show_a_friendly_500_page(self):
+        self.app.add_url_rule(
+            "/server-error-test",
+            "server_error_test",
+            lambda: abort(500),
+        )
+
+        response = self.client.get("/server-error-test")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertIn(b"Please try again", response.data)
+        self.assertNotIn(b"Internal Server Error", response.data)
 
     def test_student_can_open_their_own_profile(self):
         self.sign_in()
@@ -212,7 +253,7 @@ class SecureEduTrackTests(unittest.TestCase):
             "/announcements",
             data={
                 "course_id": "203",
-                "title": "Local rendering check",
+                "title": proof_of_concept,
                 "content": proof_of_concept,
             },
         )
@@ -229,7 +270,7 @@ class SecureEduTrackTests(unittest.TestCase):
         )
         response = second_student.get("/announcements")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"&lt;script&gt;", response.data)
+        self.assertGreaterEqual(response.data.count(b"&lt;script&gt;"), 2)
         self.assertNotIn(proof_of_concept.encode(), response.data)
         self.assertIn("script-src 'self'", response.headers["Content-Security-Policy"])
 

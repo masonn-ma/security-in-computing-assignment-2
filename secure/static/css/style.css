@@ -221,6 +221,7 @@ a.course-card:hover, .course-card-full:hover { transform: translateY(-2px); back
 .error-page { display: grid; min-height: 100vh; place-items: center; padding: 20px; }
 .error-card { width: min(100%, 400px); padding: 28px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .error-card .brand-mark { margin-bottom: 23px; }
+.error-code { margin: 0; color: var(--red-light); font-size: 12px; font-weight: 700; letter-spacing: .12em; }
 .error-card h1 { margin-top: 8px; }
 .error-card p { font-size: 11px; }
 

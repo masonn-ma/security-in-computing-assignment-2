@@ -1,49 +1,25 @@
-# EduTrack — University LMS Security Demonstration
+# EduTrack
 
-EduTrack is a local teaching project with two separate Flask applications that
-share the same fictional LMS features and sample data:
+A small, local Flask LMS lab: try a few common web security mistakes in the
+vulnerable app, then compare them with the secure app. **Use this project only
+on your own machine. Do not expose it to the internet or target other systems.**
 
-- **Vulnerable EduTrack** demonstrates four common web-application weaknesses.
-- **Secure EduTrack** shows corresponding server-side protections.
+## Table of contents
 
-The applications have separate source trees, dependencies, SQLite databases, and
-Docker containers. The secure application is exposed through an OWASP
-ModSecurity/Core Rule Set WAF container; its Flask container is not published
-directly. This project is for isolated, local learning only. Do not deploy either
-application to a public or university network.
+- [Start the lab](#start-the-lab)
+- [Demo accounts](#demo-accounts)
+- [Try the security demos](#try-the-security-demos)
+- [Run the bounded login tester](#run-the-bounded-login-tester)
+- [Open the live dashboard](#open-the-live-dashboard)
+- [Run without Docker](#run-without-docker)
+- [Run tests](#run-tests)
+- [Logs and cleanup](#logs-and-cleanup)
+- [Project map](#project-map)
 
-## Features
+## Start the lab
 
-Both apps provide student sign-in/out, a dashboard, course listings, student
-profiles, announcements, and fictional course activity. Local attack
-demonstrations are in the [attack guide](./docs/ATTACK_GUIDE.md); steps for
-showcasing the secure app's protections are in the
-[security defense guide](./docs/SECURITY_DEFENSE_GUIDE.md).
-
-| Demonstration | Vulnerable app | Secure app |
-| --- | --- | --- |
-| SQL injection in login | Username and password are concatenated into SQL for a local password-bypass demonstration | Parameterized SQL query |
-| IDOR / broken access control | Profile route does not check profile ownership | Server checks the signed-in student's ID |
-| Repeated login POSTs | No login rate limit | Five login POSTs per minute per client IP |
-| Stored XSS | Announcement content is explicitly marked safe for HTML | Jinja autoescaping and a Content Security Policy |
-
-The secure SQLite database also archives previous announcement versions in an
-`announcement_archive` table when announcements are updated or deleted. This
-trigger-based archive demonstrates data recovery/auditing as an additional
-control; it does not prevent SQL injection or replace parameterized queries.
-
-The vulnerable app intentionally stores its fictional demo passwords as
-plaintext and concatenates login input into SQL for the local demonstration.
-The secure app stores Werkzeug `pbkdf2:sha256` hashes with 600,000 iterations
-and a 16-character salt, and uses parameterized queries. Hashing protects
-stored credentials if a database is exposed; parameterized queries prevent
-SQL injection. These are separate security controls. Do not deploy the
-vulnerable app or reuse its sample passwords.
-
-## Run with Docker Compose
-
-Requirements: Docker Desktop (or Docker Engine with Compose v2) using Linux
-containers. Run these commands from the repository root.
+You need Docker Desktop (or Docker Engine with Compose v2) and Linux containers.
+Run these commands from the project folder:
 
 ```powershell
 docker compose --profile testing build
@@ -51,45 +27,81 @@ docker compose up -d
 docker compose ps
 ```
 
-Open the apps:
+Open either app:
 
-- Vulnerable: <http://localhost:3456>
-- Secure, through the WAF: <http://localhost:3457>
+- **Vulnerable:** <http://localhost:3456>
+- **Secure + WAF:** <http://localhost:3457>
 
-Both published ports are bound only to the host's loopback interface. The
-vulnerable app remains directly accessible on port 3456. Port 3457 belongs to
-the OWASP ModSecurity/Core Rule Set WAF, which forwards allowed requests to the
-secure Flask app. The secure app has no published host port, so normal host
-traffic cannot bypass the WAF. The secure app and WAF share a dedicated internal
-backend network. The vulnerable app and tester use a separate internal network;
-the WAF joins that network and a bridge network for host-port publishing, while
-the tester has no external network route. Each app mounts a different local
-database directory. Secure-side rate-limit events are written to
-`secure/logs/security.log`, with rotation after 1 MiB and up to five backup
-files. WAF audit events are available through Docker logs.
-The containers use one Gunicorn worker each; this keeps the secure app's
-in-memory rate limit counter consistent for this demonstration.
+Both ports are limited to your computer. The secure app is available through
+the OWASP ModSecurity/Core Rule Set WAF; its Flask container has no published
+host port.
 
-The WAF uses the community OWASP Core Rule Set at its default paranoia level 1.
-It supplements, and does not replace, the Flask application's security
-controls. To demonstrate a blocked request, send a harmless XSS-shaped query
-string:
+## Demo accounts
+
+| Username | Password | Student |
+| --- | --- | --- |
+| `maya.chen` | `CampusDemo!2026` | Maya Chen |
+| `jordan.lee` | `LearningLab!2026` | Jordan Lee |
+
+These accounts and passwords are fictional and for this lab only.
+
+## Try the security demos
+
+Use the vulnerable app first, then repeat the same action on the secure app.
+
+### SQL injection
+
+On the vulnerable login page, enter `maya.chen` as the username and this as
+the password. The vulnerable app should sign you in; the secure app should
+reject it.
+
+```text
+' OR '1'='1' -- x
+```
+
+### Profile access
+
+Sign in as Maya and visit `/profile/1002`.
+
+- Vulnerable app: Jordan's profile is shown.
+- Secure app: access is denied. Visit `/profile/1001` to see Maya's own profile.
+
+### Stored cross-site scripting (XSS)
+
+Sign in as Maya, open **Announcements**, and post this in course `COSC2627`:
+
+```html
+<script>alert('EduTrack XSS demonstration')</script>
+```
+
+Open Announcements as Jordan in another browser session. The vulnerable app
+runs the alert; the secure app displays escaped text instead.
+
+### Web application firewall
+
+Send a harmless XSS-shaped query to the secure app:
 
 ```powershell
 curl.exe -i "http://localhost:3457/?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E"
 ```
 
-The WAF should return HTTP 403. Normal requests, including the sign-in flow,
-should pass through. WAF rules can produce false positives; review and tune them
-for real applications. The Compose setup uses the image's rolling `nginx` tag
-for this local exercise; pin and maintain a specific image version/digest for
-any deployment.
+The WAF should return HTTP 403. Normal sign-in and page requests should pass
+through. WAF rules can produce false positives; this setup is for local learning,
+not a production configuration.
 
-### Run the bounded POST tester
+### Login rate limit
 
-The tester is an opt-in Compose service in the `testing` profile. It uses
-Compose service DNS names, not `localhost` (inside a container, localhost
-means that same container). For example:
+The vulnerable app accepts repeated login submissions. The secure app limits
+login POSTs to five per minute per client IP. Use the bounded tester below to
+compare them; HTTP 429 means the limit is working.
+
+The secure database also archives previous announcement versions when they
+are updated or deleted. The focused secure-app tests verify this behavior.
+
+## Run the bounded login tester
+
+Build the optional tester image as part of the [startup steps](#start-the-lab),
+then run it from the project folder:
 
 ```powershell
 docker compose --profile testing run --rm edutrack-load-tester `
@@ -97,7 +109,7 @@ docker compose --profile testing run --rm edutrack-load-tester `
   --requests 12 --workers 2 --duration 10
 ```
 
-Repeat with the secure target for a comparison:
+For the secure app, send the same test through the WAF:
 
 ```powershell
 docker compose --profile testing run --rm edutrack-load-tester `
@@ -105,164 +117,91 @@ docker compose --profile testing run --rm edutrack-load-tester `
   --requests 12 --workers 2 --duration 10
 ```
 
-The secure test goes through the WAF. The Flask app trusts the single
-`X-Forwarded-For` hop supplied by this WAF so that its login rate limit can
-continue to distinguish client addresses. Do not expose the Flask container
-directly or enable trusted proxy headers unless requests can only reach it
-through that trusted proxy.
+The tester uses one fixed fictional login. It accepts only local EduTrack login
+URLs and is capped at 500 requests, 10 workers, 120 seconds, and 5 requests per
+second. Use the same settings for both runs to compare results.
 
-Each run reuses one fixed fictional username/password pair and does not attempt
-multiple passwords. The tester only accepts the local EduTrack hosts, HTTP
-`/login` paths, and approved ports. Its hard caps are 500 requests, 10
-concurrent workers, and a 120-second request-start window. Connect and response
-timeouts are also bounded (defaults: 2 and 5 seconds; maxima: 10 and 20
-seconds). A request already in progress when the duration window ends may
-finish within its configured timeout.
+## Open the live dashboard
 
-The summary reports attempted requests, HTTP status groups (including 403 and 429),
-failures, and response-time statistics. For a fair comparison, run the same
-request count, worker count, duration, and fixed payload against both apps.
-The secure rate limit is per client IP and its in-memory counter resets when
-the app restarts; allow a minute between comparison runs if the earlier run
-used the limit.
-
-### Configure resource limits
-
-Both app containers default to 0.50 CPU and 256 MB memory. The tester defaults
-to 0.25 CPU and 128 MB memory. Override them in PowerShell before starting or
-recreating the services:
+The dashboard runs on Windows and needs Python 3.10+ and Docker Desktop. From
+the project folder:
 
 ```powershell
-$env:APP_CPU_LIMIT = "0.75"
-$env:APP_MEMORY_LIMIT = "384m"
-$env:WAF_CPU_LIMIT = "0.50"
-$env:WAF_MEMORY_LIMIT = "256m"
-$env:LOAD_TESTER_CPU_LIMIT = "0.25"
-$env:LOAD_TESTER_MEMORY_LIMIT = "128m"
-docker compose up -d --force-recreate
+py -m pip install -r load_tester/host-requirements.txt
+py load_tester/dashboard.py
 ```
 
-Inspect the configured Docker limits with:
+Choose the vulnerable or secure app when prompted. The dashboard starts the
+services, runs a bounded test, and shows response results, health, CPU, and
+memory. It is limited to 500 requests, 4 workers, 120 seconds, and 5 requests
+per second. Press `Q` or `Ctrl+C` to stop.
 
-```powershell
-docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' `
-  (docker compose ps -q edutrack-vulnerable)
-docker stats --no-stream
-```
+## Run without Docker
 
-View logs or stop the environment:
+Use separate Python environments for the apps if you want to keep their
+dependencies apart. Run commands from the project folder.
 
-```powershell
-docker compose logs -f edutrack-vulnerable
-docker compose logs -f edutrack-secure-waf
-Get-Content .\secure\logs\security.log -Tail 10
-docker compose down
-```
-
-The SQLite files are bind-mounted at `vulnerable/database/edutrack.db` and
-`secure/database/edutrack.db`; they remain after `docker compose down`. Secure
-application security logs are also kept in `secure/logs/`. The application
-initializes a missing database and sample data when it starts.
-To reset demo data, stop the apps and remove only the relevant database file:
-
-```powershell
-Remove-Item .\vulnerable\database\edutrack.db
-Remove-Item .\secure\database\edutrack.db
-docker compose up -d
-```
-
-Rebuild after source or dependency changes:
-
-```powershell
-docker compose --profile testing build --no-cache
-docker compose up -d --force-recreate
-```
-
-### Run without Docker
-
-Use separate Python environments if you want to keep each app's dependencies
-independent. From the repository root, install the app requirements in the
-environment for the app you intend to run:
+Start the vulnerable app:
 
 ```powershell
 python -m pip install -r .\vulnerable\requirements.txt
 python .\vulnerable\app.py
 ```
 
-The vulnerable app listens on `127.0.0.1:5000`. In a second environment or
-terminal, run the secure app:
+It listens on <http://127.0.0.1:5000>. In another terminal, start the secure app:
 
 ```powershell
 python -m pip install -r .\secure\requirements.txt
 python -m secure.app
 ```
 
-The secure app listens on `127.0.0.1:5001`. Install
-`.\load_tester\requirements.txt` to run the bounded tester directly against
-either local port:
+It listens on <http://127.0.0.1:5001>. Running without Docker bypasses the WAF.
 
-```powershell
-python -m pip install -r .\load_tester\requirements.txt
-python .\load_tester\load_test.py `
-  --url http://127.0.0.1:5000/login `
-  --requests 12 --workers 2 --duration 10
-```
+## Run tests
 
-Use port 5001 to target the secure app directly. The local tester accepts only
-loopback or EduTrack Compose targets. Running the Flask app directly on port
-5001 bypasses the Docker WAF; the Docker Compose secure URL on port 3457 passes
-through it.
-
-## Sample accounts
-
-| Username | Password | Student |
-| --- | --- | --- |
-| `maya.chen` | `CampusDemo!2026` | Maya Chen |
-| `jordan.lee` | `LearningLab!2026` | Jordan Lee |
-
-These are fictional, intentionally public demonstration credentials. Do not
-reuse them.
-
-## Tests
-
-From the repository root in PowerShell:
+From the project folder in PowerShell:
 
 ```powershell
 $env:PYTHONPATH = "vulnerable;load_tester"
 python -m unittest discover -s tests -v
 ```
 
-Tests cover both apps' login and LMS behavior, security controls, and the
-tester target and workload limits. They also verify that rate-limit events are
-logged without recording credentials. The vulnerable-app SQL injection test still
-asserts the previous password-verification behavior, so the full test suite
-needs that test updated before it can pass. Docker configuration can be checked
-with:
+Check the Compose configuration with:
 
 ```powershell
 docker compose config --quiet
 ```
 
-## Project layout
+One existing vulnerable-app test still expects the old username-injection
+behavior and fails; the current app signs in with the tested input. The test
+needs updating.
 
-```text
-vulnerable/         Independent intentionally vulnerable Flask app and SQLite setup
-secure/             Secured Flask app, SQLite setup, and security event logs
-load_tester/        Bounded local-only login POST tester and separate image
-tests/              Focused app and tester tests
-ai-docs/BUILD.md    Original project specification
-docs/ATTACK_GUIDE.md  Local vulnerable-app attack demonstrations
-docs/SECURITY_DEFENSE_GUIDE.md  Secure-app defense demonstrations
-docker-compose.yml  Loopback ports, private network, WAF, persistent mounts, limits
+## Logs and cleanup
+
+View app and WAF logs:
+
+```powershell
+docker compose logs -f edutrack-vulnerable
+docker compose logs -f edutrack-secure-waf
+Get-Content .\secure\logs\security.log -Tail 10
 ```
 
-## Scope and limitations
+Stop the containers:
 
-This is a fictional learning environment, not a production LMS. Student/course
-records are sample data; the settings page is a placeholder, and search,
-notifications, and study activities are illustrative UI content. The secure
-app's in-memory rate limiter is intended to make a local comparison easy to
-inspect; it is not distributed protection or a complete defense against
-denial-of-service attacks. The WAF and resource limits are demonstrations, not
-protection against volumetric network-level DDoS attacks. No load-testing
-command should target anything outside this local project.
+```powershell
+docker compose down
+```
+
+Your SQLite demo databases remain in `vulnerable/database/` and `secure/database/`.
+The app recreates a missing database with sample data on its next start.
+
+## Project map
+
+| Path | What's inside |
+| --- | --- |
+| `vulnerable/` | Intentionally vulnerable Flask app and database |
+| `secure/` | Secured Flask app, database, logs, and WAF configuration |
+| `load_tester/` | Bounded login tester and live dashboard |
+| `tests/` | App and tester tests |
+| `docker-compose.yml` | Local apps, WAF, networks, and tester service |
+| `ai-docs/BUILD.md` | Original project brief |

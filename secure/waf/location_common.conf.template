@@ -1,0 +1,43 @@
+location /healthz {
+    access_log off;
+    add_header Content-Type text/plain;
+    return 200 "OK";
+}
+
+location /metrics/nginx {
+    access_log off;
+    allow ${METRICS_ALLOW_FROM};
+    deny ${METRICS_DENY_FROM};
+    proxy_store off;
+    stub_status;
+}
+
+location = /login {
+    client_max_body_size 0;
+
+    if ($redirect_to_tls = on) {
+        return 301 https://$host:${SSL_REDIRECT_PORT}$request_uri;
+    }
+    if ($redirect_for_ssl_verify != off) {
+        return 301 https://$host:${SSL_REDIRECT_PORT}$request_uri;
+    }
+
+    error_page 403 =200 /login?login_error=1;
+    include includes/cors.conf;
+    include includes/proxy_backend.conf;
+
+    index index.html index.htm;
+    root /usr/share/nginx/html;
+}
+
+error_page 403 /403.html;
+location = /403.html {
+    root /usr/share/nginx/html;
+    internal;
+}
+
+error_page 500 502 503 504 /50x.html;
+location = /50x.html {
+    root /usr/share/nginx/html;
+    internal;
+}

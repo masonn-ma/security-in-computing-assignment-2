@@ -22,6 +22,7 @@ from flask import (
 )
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
 
@@ -111,10 +112,35 @@ def create_app(database_path=None, secret_key=None, log_path=None):
             abort(401)
         return student
 
+    def render_error_page(status_code, title, message):
+        recovery_url = (
+            url_for("dashboard")
+            if "student_id" in session
+            else url_for("login")
+        )
+        recovery_label = (
+            "Back to your learning space"
+            if "student_id" in session
+            else "Return to sign in"
+        )
+        return (
+            render_template(
+                "error.html",
+                status_code=status_code,
+                error_title=title,
+                error_message=message,
+                recovery_url=recovery_url,
+                recovery_label=recovery_label,
+            ),
+            status_code,
+        )
+
     @app.route("/login", methods=["GET", "POST"])
     @limiter.limit("5 per minute", methods=["POST"])
     def login():
         if request.method == "GET":
+            if request.args.get("login_error") == "1":
+                flash("The username or password was not recognised.", "error")
             return render_template("login.html")
 
         username = request.form.get("username", "")
@@ -372,18 +398,49 @@ def create_app(database_path=None, secret_key=None, log_path=None):
             request.method,
             request.endpoint or "unknown",
         )
-        return (
-            render_template(
-                "error.html",
-                error_message="Too many sign-in requests. Please try again shortly.",
-            ),
+        return render_error_page(
             429,
+            "Please slow down",
+            "Too many sign-in requests. Please try again shortly.",
         )
+
+    @app.errorhandler(HTTPException)
+    def handle_http_error(error):
+        error_details = {
+            400: (
+                "We couldn't understand that request",
+                "Check the address or try submitting the request again.",
+            ),
+            401: (
+                "Please sign in again",
+                "Your sign-in may have expired. Sign in to continue.",
+            ),
+            403: (
+                "You don't have access to this page",
+                "Your account isn't allowed to view this page.",
+            ),
+            404: (
+                "Page not found",
+                "We couldn't find that page. Check the address and try again.",
+            ),
+        }
+        title, message = error_details.get(
+            error.code,
+            (
+                "We couldn't complete your request",
+                "Please try again. If the problem continues, contact support.",
+            ),
+        )
+        return render_error_page(error.code or 500, title, message)
 
     @app.errorhandler(sqlite3.Error)
     def handle_database_error(error):
         app.logger.error("SQLite operation failed: %s", error)
-        return render_template("error.html", error_message="A database error occurred."), 500
+        return render_error_page(
+            500,
+            "Something went wrong",
+            "We couldn't load this page. Please try again later.",
+        )
 
     return app
 
